@@ -1,7 +1,7 @@
 name: 画質比較（一時）
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
 jobs:
   cmp:
     runs-on: ubuntu-latest
@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install pillow
       - run: python tools/compare_images.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cmp
-          path: cmp
+      - run: |
+          cd cmp && git init -q && git checkout -q -b cmp-results && git add -A
+          git -c user.name=bot -c user.email=bot@example.com commit -qm cmp
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" cmp-results
