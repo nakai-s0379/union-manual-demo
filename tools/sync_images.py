@@ -6,12 +6,15 @@
 - 公式サイトから消えた画像は軽量版も消す（ページは公式サイトの元画像に自動で戻る）
 """
 import concurrent.futures as cf, io, json, os, sys, time, urllib.request, urllib.error
-from PIL import Image
+from PIL import Image, ImageCms
+
+VERSION = 2  # 変換方法を変えたら上げる（全画像を作り直す）
+SRGB = ImageCms.createProfile('sRGB')
 
 SITE = 'https://www.artunion.co.jp/imgs'
 ROOT = 'img'
 STATE = os.path.join(ROOT, 'state.json')
-SIZES = {'t': (320, 320, 72), 'l': (1200, 1200, 80)}
+SIZES = {'t': (320, 320, 82), 'l': (1200, 1200, 90)}
 UA = 'union-manual-portal-image-sync/1.0'
 
 def load_manifest():
@@ -30,7 +33,7 @@ def work(item, prev):
     d, name = item
     key = d + '/' + name
     url = SITE + '/' + d + '/' + urllib.request.quote(name)
-    have = all(os.path.exists(outpath(d, s, name)) for s in SIZES)
+    have = all(os.path.exists(outpath(d, s, name)) for s in SIZES) and bool(prev) and prev.get('v') == VERSION
     req = urllib.request.Request(url, headers={'User-Agent': UA})
     if have and prev:
         if prev.get('etag'): req.add_header('If-None-Match', prev['etag'])
@@ -49,6 +52,14 @@ def work(item, prev):
         time.sleep(2 * (attempt + 1))
     try:
         im = Image.open(io.BytesIO(data)); im.load()
+        icc = im.info.get('icc_profile')
+        if icc:  # 埋め込みカラープロファイル（Adobe RGB等）をsRGBに変換して色ずれを防ぐ
+            try:
+                src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+                if im.mode not in ('RGB', 'RGBA', 'CMYK'): im = im.convert('RGB')
+                im = ImageCms.profileToProfile(im, src, SRGB, renderingIntent=0, outputMode='RGB' if im.mode != 'RGBA' else 'RGBA')
+            except Exception:
+                pass
         if im.mode in ('P', 'LA', 'RGBA'):
             im = im.convert('RGBA'); bg = Image.new('RGB', im.size, (255, 255, 255)); bg.paste(im, mask=im.split()[-1]); im = bg
         elif im.mode != 'RGB':
@@ -56,10 +67,10 @@ def work(item, prev):
         for s, (w, h, qual) in SIZES.items():
             c = im.copy(); c.thumbnail((w, h), Image.LANCZOS)
             p = outpath(d, s, name); os.makedirs(os.path.dirname(p), exist_ok=True)
-            c.save(p, 'WEBP', quality=qual, method=6)
+            c.save(p, 'WEBP', quality=qual, method=6, icc_profile=ImageCms.ImageCmsProfile(SRGB).tobytes())
     except Exception as e:
         return key, prev, 'error convert %s' % e
-    return key, {'etag': etag, 'lm': lm}, 'new' if not have else 'updated'
+    return key, {'etag': etag, 'lm': lm, 'v': VERSION}, 'new' if not os.path.exists(outpath(d, 't', name)) else 'updated'
 
 def main():
     items = load_manifest()

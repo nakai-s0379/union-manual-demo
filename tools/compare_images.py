@@ -1,5 +1,5 @@
 import io, json, os, random, urllib.request
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageCms
 SITE='https://www.artunion.co.jp/imgs'
 items=[l.rstrip('\n').split('\t',1) for l in open('img/manifest.txt',encoding='utf-8') if '\t' in l]
 random.seed(1)
@@ -8,7 +8,7 @@ pick+=random.sample([i for i in items if i[0]=='item'],4)+random.sample([i for i
 os.makedirs('cmp',exist_ok=True); rows=[]
 def get(d,n): return urllib.request.urlopen(urllib.request.Request(SITE+'/'+d+'/'+urllib.request.quote(n),headers={'User-Agent':'cmp'}),timeout=40).read()
 for d,n in pick:
-    raw=get(d,n); o=Image.open(io.BytesIO(raw)).convert('RGB'); w=Image.open(f'img/{d}/l/{n}.webp').convert('RGB')
+    raw=get(d,n); O=Image.open(io.BytesIO(raw)); print(n,'mode',O.mode,'icc',len(O.info.get('icc_profile') or b''), (ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(O.info['icc_profile']))).strip() if O.info.get('icc_profile') else '')); o=O.convert('RGB'); w=Image.open(f'img/{d}/l/{n}.webp').convert('RGB')
     t=Image.open(f'img/{d}/t/{n}.webp')
     rows.append(dict(dir=d,name=n,orig_px=o.size,orig_kb=round(len(raw)/1024,1),l_px=w.size,l_kb=round(os.path.getsize(f'img/{d}/l/{n}.webp')/1024,1),t_px=t.size,t_kb=round(os.path.getsize(f'img/{d}/t/{n}.webp')/1024,1)))
     # 同じ表示サイズにそろえて並べる（左=元画像、右=軽量版）
