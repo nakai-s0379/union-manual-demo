@@ -1,0 +1,41 @@
+name: 画像の軽量版を更新
+
+on:
+  schedule:
+    - cron: '17 18 * * *'   # 毎日 3:17（日本時間）
+  workflow_dispatch:
+  push:
+    paths: ['img/manifest.txt']
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: sync-images
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - name: 公式サイトから画像を取得してWebPに変換
+        run: python tools/sync_images.py
+      - name: 変更があればコミットしてページを再公開
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A img
+          if git diff --cached --quiet; then echo "変更なし"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "画像の軽量版を更新"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
